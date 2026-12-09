@@ -15,6 +15,7 @@ import {
 } from '../services/ledger.service.js';
 import { generateInvoiceForLead, withInvoiceJobLock } from '../jobs/invoiceGeneration.js';
 import { asyncHandler, parsePagination, buildDateFilter, buildSearchFilter, paginatedResponse } from '../utils/controllerHelper.js';
+import { checkPaymentAmounts } from '../utils/paymentAmount.js';
 
 // ---------------------------------------------------------------------------
 // Permission helper: returns true if user can access financial operations
@@ -787,13 +788,13 @@ export const addPaymentToInvoice = asyncHandler(async function addPaymentToInvoi
       remark
     } = req.body;
 
-    if (!amount || amount <= 0) {
-      return res.status(400).json({ message: 'Amount is required and must be greater than 0.' });
+    // A payment is amount + TDS, not amount alone — see checkPaymentAmounts.
+    // An Amount Received of 0 is valid when TDS carries the payment.
+    const amounts = checkPaymentAmounts(amount, tdsAmount);
+    if (!amounts.ok) {
+      return res.status(400).json({ message: amounts.message });
     }
-
-    if (amount > 10000000) {
-      return res.status(400).json({ message: 'Amount exceeds maximum allowed value.' });
-    }
+    const { parsedAmount, parsedTds, totalCredit } = amounts;
 
     if (!paymentMode) {
       return res.status(400).json({ message: 'Payment mode is required.' });
@@ -805,8 +806,6 @@ export const addPaymentToInvoice = asyncHandler(async function addPaymentToInvoi
     }
 
     const receiptNumber = await generateReceiptNumber();
-    const parsedTds = parseFloat(tdsAmount) || 0;
-    const parsedAmount = parseFloat(amount);
 
     const result = await prisma.$transaction(async (tx) => {
       // Read inside transaction for serialized access
@@ -823,15 +822,20 @@ export const addPaymentToInvoice = asyncHandler(async function addPaymentToInvoi
 
       // Idempotency guard: protect against accidental duplicate submits from
       // the client (e.g. double-tapped save, network retry). If the same user
-      // recorded a payment for this invoice with the same amount + mode
+      // recorded a payment for this invoice with the same amount + TDS + mode
       // within the last 60 seconds, block as a likely duplicate rather than
       // creating two ledger entries. 60s is short enough not to flag a
       // deliberate same-day duplicate recorded hours apart.
+      //
+      // tdsAmount belongs in the match: without it every TDS-only payment on
+      // an invoice looks identical (amount 0), so two different TDS entries
+      // inside a minute would be wrongly rejected as a duplicate.
       const sixtySecondsAgo = new Date(Date.now() - 60 * 1000);
       const recentDuplicate = await tx.invoicePayment.findFirst({
         where: {
           invoiceId: id,
           amount: parsedAmount,
+          tdsAmount: parsedTds,
           paymentMode,
           createdById: userId,
           createdAt: { gte: sixtySecondsAgo },
@@ -933,7 +937,9 @@ export const addPaymentToInvoice = asyncHandler(async function addPaymentToInvoi
     emitSidebarRefreshByRole('SUPER_ADMIN');
 
     res.status(201).json({
-      message: `Payment of Rs.${parsedAmount} recorded. Receipt: ${receiptNumber}`,
+      // The credit, not just the banked part — a TDS-only receipt would
+      // otherwise announce "Payment of Rs.0 recorded" over a valid receipt.
+      message: `Payment of Rs.${totalCredit} recorded. Receipt: ${receiptNumber}`,
       payment: result.payment,
       invoice: {
         id: result.invoice.id,
