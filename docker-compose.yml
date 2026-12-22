@@ -28,7 +28,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "5001:5001"
+      # Localhost only: nginx on the host is the only way in from outside.
+      - "127.0.0.1:5001:5001"
     env_file:
       - .env
     environment:
