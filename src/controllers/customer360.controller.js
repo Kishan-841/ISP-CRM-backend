@@ -10,6 +10,7 @@ import { asyncHandler, parsePagination, paginatedResponse, buildSearchFilter } f
 import { deriveCurrentStage } from '../utils/leadStageDeriver.js';
 import { BDM_LIKE_ROLES, isBdmLikeRole } from '../utils/bdmRoles.js';
 import { resolveVendorType } from '../utils/vendorType.js';
+import { resolveTentativeCapex, resolveTentativeOpex } from '../utils/feasibilityEstimate.js';
 
 // GET /api/customer-360/search?q=term&page=1&limit=20
 export const searchCustomers = asyncHandler(async function searchCustomers(req, res) {
@@ -312,6 +313,10 @@ export const exportCustomers = asyncHandler(async function exportCustomers(req, 
       'OTC Status': otcStatusFor(l),
       'CAPEX': capex,
       'OPEX': opex,
+      // The tentative estimate on its own, so a reader can tell a delivery
+      // actual from the feasibility figure CAPEX/OPEX fall back to.
+      'Tentative CAPEX': resolveTentativeCapex(l),
+      'Tentative OPEX': resolveTentativeOpex(l),
       'Vendor Type': resolveVendorType(l),
       // Remaining columns
       'City': cd.city || '',
