@@ -56,10 +56,15 @@ export function resolveVendorType(lead) {
     }
   }
 
-  if (raw) return VENDOR_TYPE_LABELS[raw] || raw;
+  // Both sources are free-form JSON, so insist on a string before it reaches
+  // the sheet. A non-primitive is written into the cell slot untyped and
+  // xlsx 0.18.5 drops it silently rather than throwing.
+  if (typeof raw === 'string' && raw) return VENDOR_TYPE_LABELS[raw] || raw;
 
   const category = lead.vendor?.category;
-  if (category) return VENDOR_CATEGORY_LABELS[category] || category;
+  if (typeof category === 'string' && category) {
+    return VENDOR_CATEGORY_LABELS[category] || category;
+  }
 
   return '';
 }
