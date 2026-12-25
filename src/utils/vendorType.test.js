@@ -75,3 +75,19 @@ test('nothing set exports an empty cell', () => {
   assert.equal(resolveVendorType(null), '');
   assert.equal(resolveVendorType(undefined), '');
 });
+
+test('a non-string vendorType never reaches the sheet', () => {
+  // Both sources are free-form JSON. xlsx 0.18.5 drops an untyped object cell
+  // silently, so the label must be a string or nothing.
+  assert.equal(resolveVendorType({ deliveryProducts: { vendorType: { key: 'fiberVendor' } } }), '');
+  assert.equal(resolveVendorType({ feasibilityNotes: { vendorType: ['fiberVendor'] } }), '');
+  assert.equal(resolveVendorType({ vendor: { category: { name: 'FIBER' } } }), '');
+});
+
+test('every return value is a string', () => {
+  const cases = [
+    {}, null, { feasibilityVendorType: 'ownNetwork' }, { vendor: { category: 'FIBER' } },
+    { deliveryProducts: { vendorType: 42 } }, { feasibilityVendorType: '' },
+  ];
+  for (const c of cases) assert.equal(typeof resolveVendorType(c), 'string');
+});
